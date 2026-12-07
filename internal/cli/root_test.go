@@ -636,13 +636,9 @@ func TestUpdateSkipsUnchangedAndUpdatesChanged(t *testing.T) {
 		out := &bytes.Buffer{}
 		cmd := &cobra.Command{}
 		cmd.SetOut(out)
-		cache := map[string]sourceResolution{}
-		defer func() {
-			for _, res := range cache {
-				cleanupResolved(res.resolved)
-			}
-		}()
-		if err := updateScope(cmd, cwd, bmo.ScopeGlobal, nil, &options{all: true}, cache); err != nil {
+		run := newUpdateRun()
+		defer run.cleanup()
+		if err := updateScope(cmd, cwd, bmo.ScopeGlobal, nil, &options{all: true}, run); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -655,7 +651,7 @@ func TestUpdateSkipsUnchangedAndUpdatesChanged(t *testing.T) {
 	if err := os.WriteFile(skillMD, []byte("---\nname: demo\ndescription: d\n---\nv2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := runUpdate(); got != "Updated demo\n" {
+	if got := runUpdate(); got != "demo has been updated\n" {
 		t.Fatalf("expected changed skill to be updated, got %q", got)
 	}
 
@@ -712,13 +708,9 @@ func TestUpdateEverywhereReachesRegisteredProjects(t *testing.T) {
 		out := &bytes.Buffer{}
 		cmd := &cobra.Command{}
 		cmd.SetOut(out)
-		cache := map[string]sourceResolution{}
-		defer func() {
-			for _, res := range cache {
-				cleanupResolved(res.resolved)
-			}
-		}()
-		if err := updateEverywhere(cmd, cwd, nil, &options{all: true}, cache); err != nil {
+		run := newUpdateRun()
+		defer run.cleanup()
+		if err := updateEverywhere(cmd, cwd, nil, &options{all: true}, run); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -734,7 +726,7 @@ func TestUpdateEverywhereReachesRegisteredProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	out = runEverywhere()
-	if !strings.Contains(out, "Updated demo") {
+	if !strings.Contains(out, "demo has been updated") {
 		t.Fatalf("expected changed skill in registered project to update, got %q", out)
 	}
 	data, err := os.ReadFile(filepath.Join(project, ".claude", "skills", "demo", "SKILL.md"))
@@ -761,7 +753,7 @@ func TestUpdateEverywhereSkipsMissingProjects(t *testing.T) {
 	out := &bytes.Buffer{}
 	cmd := &cobra.Command{}
 	cmd.SetOut(out)
-	if err := updateEverywhere(cmd, t.TempDir(), nil, &options{all: true}, map[string]sourceResolution{}); err != nil {
+	if err := updateEverywhere(cmd, t.TempDir(), nil, &options{all: true}, newUpdateRun()); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Skipping "+gone) {

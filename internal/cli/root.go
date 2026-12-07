@@ -756,6 +756,38 @@ func newListCommand(opts *options) *cobra.Command {
 	return cmd
 }
 
+// runUpdate dispatches one `bmo update` invocation to the sweep its keyword
+// asks for, recording every outcome in run.
+func runUpdate(cmd *cobra.Command, cwd, keyword string, everyone bool, args []string, effective *options, run *updateRun) error {
+	// On update, "everywhere" reaches past the current directory:
+	// global skills plus every project bmo has ever installed into.
+	// "universe" is the same sweep, spelled the way the rest of the
+	// CLI names that reach.
+	if keyword == "everywhere" || keyword == universeKeyword {
+		return updateEverywhere(cmd, cwd, args, effective, run)
+	}
+	if everyone {
+		return updateEveryone(cmd, cwd, keyword, args, effective, run)
+	}
+	applyKeywordFilter(keyword, effective)
+	scopes := []bmo.Scope{selectedScope(effective)}
+	if effective.all && !effective.project && !effective.global {
+		scopes = []bmo.Scope{bmo.ScopeGlobal, bmo.ScopeProject}
+	}
+	// One scope's failures must not strand the other scope's skills:
+	// finish the sweep, then report everything that went wrong.
+	var failures []string
+	for _, scope := range scopes {
+		if err := updateScope(cmd, cwd, scope, args, effective, run); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
+	if len(failures) > 0 {
+		return errors.New(strings.Join(failures, "\n"))
+	}
+	return nil
+}
+
 func newUpdateCommand(opts *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "update [SKILL_NAME] [here|everywhere|universe] [HARNESS|everyone]",
@@ -798,39 +830,11 @@ func newUpdateCommand(opts *options) *cobra.Command {
 				effective.all = true
 			}
 			// Skills tracked from the same source share one download per run.
-			cache := map[string]sourceResolution{}
-			defer func() {
-				for _, res := range cache {
-					cleanupResolved(res.resolved)
-				}
-			}()
-			// On update, "everywhere" reaches past the current directory:
-			// global skills plus every project bmo has ever installed into.
-			// "universe" is the same sweep, spelled the way the rest of the
-			// CLI names that reach.
-			if keyword == "everywhere" || keyword == universeKeyword {
-				return updateEverywhere(cmd, cwd, args, effective, cache)
-			}
-			if everyone {
-				return updateEveryone(cmd, cwd, keyword, args, effective, cache)
-			}
-			applyKeywordFilter(keyword, effective)
-			scopes := []bmo.Scope{selectedScope(effective)}
-			if effective.all && !effective.project && !effective.global {
-				scopes = []bmo.Scope{bmo.ScopeGlobal, bmo.ScopeProject}
-			}
-			// One scope's failures must not strand the other scope's skills:
-			// finish the sweep, then report everything that went wrong.
-			var failures []string
-			for _, scope := range scopes {
-				if err := updateScope(cmd, cwd, scope, args, effective, cache); err != nil {
-					failures = append(failures, err.Error())
-				}
-			}
-			if len(failures) > 0 {
-				return errors.New(strings.Join(failures, "\n"))
-			}
-			return nil
+			run := newUpdateRun()
+			defer run.cleanup()
+			err = runUpdate(cmd, cwd, keyword, everyone, args, effective, run)
+			run.printSummary(cmd.OutOrStdout(), effective.dryRun, err != nil)
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&opts.all, "all", false, "Update all tracked skills (default when no name is given)")
@@ -1525,7 +1529,7 @@ type updateSweepRequest struct {
 	harnesses []string
 	args      []string
 	opts      *options
-	cache     map[string]sourceResolution
+	run       *updateRun
 	// where names the sweep's reach in its "nothing tracked" messages.
 	where string
 	// hint is printed after the empty message, when the sweep found nothing.
@@ -1572,7 +1576,7 @@ func updateSweep(cmd *cobra.Command, req updateSweepRequest) error {
 			fmt.Fprintf(out, "%s (%s):\n", location.label, hname)
 			harnessOpts := *req.opts
 			harnessOpts.harness = hname
-			if err := updateScope(cmd, location.dir, location.scope, req.args, &harnessOpts, req.cache); err != nil {
+			if err := updateScope(cmd, location.dir, location.scope, req.args, &harnessOpts, req.run); err != nil {
 				failures = append(failures, err.Error())
 			}
 			found = true
@@ -1599,7 +1603,7 @@ func updateSweep(cmd *cobra.Command, req updateSweepRequest) error {
 // Unless a harness is named, every built-in preset is swept: project installs
 // bmo registered for codex, gemini, and friends must not go silently stale
 // just because the default harness is Claude.
-func updateEverywhere(cmd *cobra.Command, cwd string, args []string, opts *options, cache map[string]sourceResolution) error {
+func updateEverywhere(cmd *cobra.Command, cwd string, args []string, opts *options, run *updateRun) error {
 	if opts.skillsDir != "" {
 		return errors.New("a machine-wide update cannot discover arbitrary --skills-dir locations; choose --project or --global")
 	}
@@ -1613,7 +1617,7 @@ func updateEverywhere(cmd *cobra.Command, cwd string, args []string, opts *optio
 	}
 	return updateSweep(cmd, updateSweepRequest{
 		locations: locations, missing: missing, harnesses: harnessNames,
-		args: args, opts: opts, cache: cache, where: "anywhere",
+		args: args, opts: opts, run: run, where: "anywhere",
 		hint: "Run `bmo scout` from a directory above your repos to record project installs bmo has not seen yet.",
 	})
 }
@@ -1621,7 +1625,7 @@ func updateEverywhere(cmd *cobra.Command, cwd string, args []string, opts *optio
 // updateEveryone updates every harness's destinations at the locations the
 // current directory resolves to. `everywhere` reaches further and is handled
 // by updateEverywhere; this is the form for "every harness, right here".
-func updateEveryone(cmd *cobra.Command, cwd, keyword string, args []string, opts *options, cache map[string]sourceResolution) error {
+func updateEveryone(cmd *cobra.Command, cwd, keyword string, args []string, opts *options, run *updateRun) error {
 	locations, missing, err := sweepLocations(cwd, keyword, opts)
 	if err != nil {
 		return err
@@ -1632,7 +1636,7 @@ func updateEveryone(cmd *cobra.Command, cwd, keyword string, args []string, opts
 	}
 	return updateSweep(cmd, updateSweepRequest{
 		locations: locations, missing: missing, harnesses: everywhereHarnesses(opts),
-		args: args, opts: opts, cache: cache, where: where,
+		args: args, opts: opts, run: run, where: where,
 	})
 }
 
@@ -1695,7 +1699,7 @@ type sourceResolution struct {
 	err      error
 }
 
-func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string, opts *options, cache map[string]sourceResolution) error {
+func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string, opts *options, run *updateRun) error {
 	target, err := targetFor(scope, cwd, opts)
 	if err != nil {
 		return err
@@ -1723,7 +1727,7 @@ func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string,
 	var failures []string
 	for _, name := range names {
 		entry := targets[name]
-		res, ok := cache[entry.Source]
+		res, ok := run.cache[entry.Source]
 		if !ok {
 			src, err := bmo.ParseSource(entry.Source)
 			if err == nil {
@@ -1731,7 +1735,7 @@ func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string,
 			} else {
 				res.err = err
 			}
-			cache[entry.Source] = res
+			run.cache[entry.Source] = res
 		}
 		if res.err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", name, res.err))
@@ -1747,7 +1751,7 @@ func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string,
 			continue
 		}
 		if !skillChanged(skill.Path, entry.InstalledPath) {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s is up to date\n", name)
+			run.reportUpToDate(cmd.OutOrStdout(), name)
 			continue
 		}
 		_, err = bmo.InstallSkill(bmo.InstallOptions{Scope: scope, Target: target, Name: name, Force: true, DryRun: opts.dryRun, CWD: cwd, Source: resolved.Source, Skill: skill})
@@ -1755,11 +1759,7 @@ func updateScope(cmd *cobra.Command, cwd string, scope bmo.Scope, args []string,
 			failures = append(failures, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
-		if opts.dryRun {
-			fmt.Fprintf(cmd.OutOrStdout(), "Dry run: would update %s\n", name)
-		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "Updated %s\n", name)
-		}
+		run.reportUpdated(cmd.OutOrStdout(), name, opts.dryRun)
 	}
 	if len(failures) > 0 {
 		return fmt.Errorf("%d of %d skills could not be updated:\n  %s",

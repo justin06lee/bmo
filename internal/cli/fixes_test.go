@@ -48,7 +48,7 @@ func TestUpdateContinuesAcrossScopesAfterGlobalFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "alpha") {
 		t.Fatalf("expected the broken global skill to be reported, got %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Updated beta") {
+	if !strings.Contains(out, "beta has been updated") {
 		t.Fatalf("expected the project scope to still update beta:\n%s", out)
 	}
 	installed, readErr := os.ReadFile(filepath.Join(project, ".claude", "skills", "beta", "SKILL.md"))
@@ -76,7 +76,7 @@ func TestUpdateAcceptsLegacyHyphenNames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("legacy-name update failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Updated my--skill") {
+	if !strings.Contains(out, "my--skill has been updated") {
 		t.Fatalf("expected my--skill to update:\n%s", out)
 	}
 
@@ -104,7 +104,7 @@ func TestUpdateEverywhereReachesOtherHarnessProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update everywhere failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, project+" (codex):") || !strings.Contains(out, "Updated alpha") {
+	if !strings.Contains(out, project+" (codex):") || !strings.Contains(out, "alpha has been updated") {
 		t.Fatalf("expected the codex project install to be visited and updated:\n%s", out)
 	}
 	installed, readErr := os.ReadFile(filepath.Join(project, ".agents", "skills", "alpha", "SKILL.md"))
@@ -377,7 +377,7 @@ func TestUpdateAcceptsPositionalHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("bmo update codex failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Updated alpha") {
+	if !strings.Contains(out, "alpha has been updated") {
 		t.Fatalf("expected the codex install to update:\n%s", out)
 	}
 	installed, readErr := os.ReadFile(filepath.Join(home, ".agents", "skills", "alpha", "SKILL.md"))
