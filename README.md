@@ -358,9 +358,12 @@ bmo update SKILL_NAME [--project] [--global] [--harness NAME | --skills-dir PATH
 
 Re-resolves each skill's original source and compares its content hash against
 the installed copy: unchanged skills are reported as `up to date` and left
-untouched; changed ones are reinstalled (existing files overwritten, the
-original `InstalledAt` timestamp preserved). Skills tracked from the same
-source share a single download per run.
+untouched; changed ones are reinstalled and reported as `<name> has been
+updated` (existing files overwritten, the original `InstalledAt` timestamp
+preserved). A run that checks more than one copy ends with a summary, e.g.
+`Updated 2 skills: gusteau, zanka. 18 already up to date.` or `Everything is
+up to date.` Skills tracked from the same source share a single download per
+run.
 
 The hash covers exactly the files an install would copy, so `.bmoignore`d paths
 never trigger a spurious update. Subagents are reconciled too: ones the new

@@ -182,8 +182,10 @@ one named `everyone` (which `update` now reads as the all-harness keyword).
 ### Updating
 
 `bmo update` re-resolves each tracked skill's original source, compares a
-content hash against the installed copy, reinstalls only what changed, and
-reports everything else as `up to date`. Use `--dry-run` to preview.
+content hash against the installed copy, reinstalls only what changed
+(reported as `<name> has been updated`), and reports everything else as
+`up to date`. A run that checks more than one copy ends with a summary line
+naming what changed, or `Everything is up to date.` Use `--dry-run` to preview.
 
 `bmo update everywhere` goes further than the global scope: it also visits
 **every repo bmo has ever installed into** (each project-scope install records

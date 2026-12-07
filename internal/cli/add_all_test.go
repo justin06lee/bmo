@@ -404,7 +404,7 @@ func TestUpdateReportsFailuresWithoutStrandingOtherSkills(t *testing.T) {
 	if !strings.Contains(err.Error(), "alpha") {
 		t.Fatalf("expected the failure to name alpha, got %v", err)
 	}
-	if !strings.Contains(out, "Updated zeta") {
+	if !strings.Contains(out, "zeta has been updated") {
 		t.Fatalf("expected zeta to update despite alpha failing:\n%s\n%v", out, err)
 	}
 	installed, readErr := os.ReadFile(filepath.Join(home, ".claude", "skills", "zeta", "SKILL.md"))
